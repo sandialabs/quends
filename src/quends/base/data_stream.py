@@ -189,11 +189,13 @@ class DataStream:
             single non-``time`` column, that column is used automatically.
         method : str
             ``"std"`` | ``"threshold"`` | ``"rolling_variance"`` |
-            ``"self_consistent"`` | ``"iqr"`` | ``"mean_variation"``.
+            ``"self_consistent"`` | ``"iqr"`` | ``"mean_variation"`` |
+            ``"dynamic_programming"`` (alias ``"dp"``).
         window_size, start_time, threshold, robust :
             Strategy parameters (see ``build_trim_strategy``).
         **strategy_kwargs :
-            Extra attributes set on the strategy (e.g. ``drop_leading_nonpositive=False``).
+            Extra attributes set on the strategy (e.g. ``drop_leading_nonpositive=False``;
+            for ``"dynamic_programming"``: ``detector=``, ``detector_kwargs=``, ``checks=``).
 
         Returns
         -------
@@ -222,6 +224,59 @@ class DataStream:
         for key, value in strategy_kwargs.items():
             setattr(strategy, key, value)
         return TrimDataStreamOperation(strategy=strategy)(self, column_name=column_name)
+
+    def detect_steady_state(
+        self,
+        column_name=None,
+        *,
+        method: str = "suffix",
+        checks: Optional[dict] = None,
+        validation_kwargs: Optional[dict] = None,
+        **detector_kwargs: Any,
+    ):
+        """Locate (and optionally validate) the steady-state start **without trimming**.
+
+        Thin wrapper over :func:`quends.steady_state.detect_steady_state`. The
+        stream is not modified and no history entry is recorded; use
+        ``trim(method="dynamic_programming", ...)`` to actually cut the record.
+
+        Parameters
+        ----------
+        column_name : str, optional
+            Column to analyse (auto-detected when the stream has exactly one
+            non-``time`` column).
+        method : {"suffix", "dp", "terminal_dp", "mser"}
+            Detector family.
+        checks : dict, optional
+            Validation thresholds (``{"slope": 0.5, "min_ess": 50, ...}``).
+        validation_kwargs : dict, optional
+            Extra options for the validator.
+        **detector_kwargs :
+            Forwarded to the detector (``objective``, ``n_blocks``,
+            ``block_width``, ``min_index``, ``cost``, ``penalty`` …).
+
+        Returns
+        -------
+        quends.steady_state.SteadyStateResult
+        """
+        from quends.steady_state import detect_steady_state as _detect
+
+        if column_name is None:
+            cols = [c for c in self.data.columns if c != "time"]
+            if len(cols) != 1:
+                raise ValueError(
+                    "column_name must be specified when the stream does not have "
+                    f"exactly one non-'time' column (found {cols})."
+                )
+            column_name = cols[0]
+        if column_name not in self.data.columns:
+            raise KeyError(f"Column {column_name!r} not found (columns: {list(self.data.columns)}).")
+        y = self.data[column_name].to_numpy(dtype=float)
+        t = self.data["time"].to_numpy(dtype=float) if "time" in self.data.columns else None
+        return _detect(
+            y, time=t, method=method, checks=checks,
+            validation_kwargs=validation_kwargs, **detector_kwargs,
+        )
 
     def compute_statistics(
         self,

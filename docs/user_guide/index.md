@@ -13,6 +13,7 @@ For complete executable examples, see the
 | Core concepts | — | Introduces data streams, transients, steady state, ensembles, and uncertainty. |
 | [Loading data](#loading-data) | `quends.preprocessing` | Explains how to prepare CSV files, DataFrames, time columns, and signal variables. |
 | [Trimming & steady-state detection](#trimming-and-steady-state) | `quends.base.trim` | Explains how QUENDS detects transient behavior and identifies steady-state portions. |
+| [DP steady-state detection](steady_state_segmentation.md) | `quends.steady_state` | Opt-in dynamic-programming / suffix / terminal-DP / MSER detectors with validation gating. |
 | [Statistics & uncertainty](#statistics-and-uncertainty) | `quends.base.data_stream` | Describes summary statistics, confidence intervals, uncertainty estimates, and effective sample size. |
 | Single-trace analysis | `quends.base.data_stream` | Shows the recommended workflow for analyzing one simulation output. |
 | [Ensemble analysis](#ensembles) | `quends.base.ensemble` | Explains how to analyze multiple simulation runs, align traces, and compute ensemble summaries. |

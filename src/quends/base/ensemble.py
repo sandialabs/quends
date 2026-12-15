@@ -441,6 +441,23 @@ class Ensemble:
             )
         return Ensemble(kept)
 
+    # ========== Steady-state detection (no trimming) ==========
+
+    def detect_steady_state(self, column_name: str, **kwargs) -> Dict[str, Any]:
+        """Run :meth:`DataStream.detect_steady_state` on every member.
+
+        Returns
+        -------
+        dict
+            ``{"member_0000": SteadyStateResult, "member_0001": ...}`` in
+            member order. Members are not modified. Use
+            :func:`quends.steady_state.results_to_dataframe` to tabulate.
+        """
+        return {
+            f"member_{i:04d}": ds.detect_steady_state(column_name, **kwargs)
+            for i, ds in enumerate(self.data_streams)
+        }
+
     # ========== Stationarity ==========
 
     def is_stationary(self, columns) -> Dict:

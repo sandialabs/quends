@@ -89,6 +89,7 @@ together with contributions from the wider community. See the
    :caption: User Guide
 
    user_guide/index
+   user_guide/steady_state_segmentation
 
 .. toctree::
    :hidden:

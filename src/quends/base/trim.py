@@ -1038,6 +1038,13 @@ RollingVarianceTrimStrategy = RollingVarianceThresholdTrimStrategy
 SSSStartTrimStrategy = MeanVariationTrimStrategy
 
 
+def _build_dp_trim_strategy(start_time: float):
+    """Instantiate the opt-in DP strategy (imported lazily: it depends on this module)."""
+    from quends.steady_state.trim_strategy import DynamicProgrammingTrimStrategy
+
+    return DynamicProgrammingTrimStrategy(start_time=start_time)
+
+
 def build_trim_strategy(
     method: str = "std",
     window_size: int = 10,
@@ -1057,7 +1064,9 @@ def build_trim_strategy(
     ----------
     method : str
         One of ``"std"``, ``"threshold"``, ``"rolling_variance"``,
-        ``"self_consistent"``, ``"iqr"``.
+        ``"self_consistent"``, ``"iqr"``, ``"mean_variation"`` (alias
+        ``"sss_start"``), or ``"dynamic_programming"`` (alias ``"dp"``; see
+        :mod:`quends.steady_state`).
     window_size : int
         Block / window size passed to the strategy.
     start_time : float
@@ -1114,6 +1123,12 @@ def build_trim_strategy(
         # its own windowing, so window_size/start_time/threshold are not used.
         "mean_variation": lambda: MeanVariationTrimStrategy(),
         "sss_start": lambda: MeanVariationTrimStrategy(),  # alias
+        # Dynamic-programming / suffix / terminal-DP / MSER detectors
+        # (:mod:`quends.steady_state`). ``window_size``/``threshold``/``robust``
+        # are not used; configure through ``detector=`` / ``detector_kwargs=`` /
+        # ``checks=`` (``DataStream.trim`` forwards extra keywords as attributes).
+        "dynamic_programming": lambda: _build_dp_trim_strategy(start_time),
+        "dp": lambda: _build_dp_trim_strategy(start_time),  # alias
     }
     if method not in _map:
         raise ValueError(

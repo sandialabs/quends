@@ -36,6 +36,10 @@ from .preprocessing.json import from_json
 from .preprocessing.netcdf import from_netcdf
 from .preprocessing.numpy import from_numpy
 
+# Opt-in dynamic-programming steady-state detection (quends.steady_state).
+# Must stay after the base.trim import: the adapter subclasses TrimStrategy.
+from .steady_state.trim_strategy import DynamicProgrammingTrimStrategy
+
 # Importing classes from workflow module
 from .workflow.batch_ensemble_workflow import BatchEnsembleWorkflow
 from .workflow.ensemble_average_workflow import EnsembleAverageWorkflow
@@ -84,4 +88,6 @@ __all__ = [
     # Other operations
     "DataStreamOperation",
     "MakeDataStreamStationaryOperation",
+    # Dynamic-programming steady-state detection (opt-in)
+    "DynamicProgrammingTrimStrategy",
 ]
