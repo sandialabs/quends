@@ -11,7 +11,9 @@ from quends.base.history import DataStreamHistoryEntry
 from quends.base.utils import (
     _estimate_tau_int_details,
     _estimate_tau_int_from_series,
+    _geyer_ess_on_blocks,
     _tau_int_geyer_from_acf,
+    pooled_tau_int,
 )
 
 pytest_plugins = ("tests._shared",)
@@ -289,13 +291,18 @@ def test_compute_stats_long(long_data: pd.DataFrame):
     # compute_statistics returns extra diagnostic keys (ess_blocks, se_method, …).
     # Check the core fields individually so that new diagnostics don't break this test.
     col = result["A"]
+    # Full-lag ACF of the ramp 1..5: rho = [1, 0.4, -0.1, -0.4, -0.4].  The
+    # first Geyer pair (0.4 - 0.1 = 0.3) is kept and the second (-0.8) ends the
+    # sum, so tau = 1 + 2 * 0.3 = 1.6 and ess_blocks = 5 / 1.6 = 3.125, giving
+    # SE = 1.5811 / sqrt(3.125) = 0.8944.  (With the old n // 4 = 1 lag cap no
+    # pair fit in the ACF, which forced ess_blocks = 5 and SE = 1.5811 / sqrt(5).)
     assert col["mean"] == pytest.approx(3.0)
-    assert col["mean_uncertainty"] == pytest.approx(0.7071067811865476)
+    assert col["mean_uncertainty"] == pytest.approx(0.8944271909999159)
     assert col["standard_deviation"] == pytest.approx(1.5811388300841898)
     assert col["confidence_interval"] == pytest.approx(
-        (1.6140707088743669, 4.385929291125633)
+        (1.246922705640165, 4.753077294359835)
     )
-    assert col["pm_std"] == pytest.approx((2.2928932188134525, 3.7071067811865475))
+    assert col["pm_std"] == pytest.approx((2.1055728090000843, 3.8944271909999157))
     assert col["effective_sample_size"] == 4
     assert col["window_size"] == 1
 
@@ -1124,3 +1131,27 @@ def test_variance_extracts_success_and_error_entries(long_data):
     assert np.isnan(result["B"]["variance"])
     assert np.isnan(result["B"]["window_size"])
     assert np.isnan(result["B"]["effective_n_blocks"])
+
+
+def test_geyer_ess_on_blocks_uses_full_lag_range():
+    # Ramp 1..5: rho = [1, 0.4, -0.1, -0.4, -0.4].  With all lags the first
+    # pair (0.3) is kept and the second (-0.8) ends the sum: tau = 1.6, so
+    # ESS = 5 / 1.6.  The old n // 4 = 1 lag cap left no complete pair (ESS 5).
+    assert _geyer_ess_on_blocks(np.arange(1.0, 6.0)) == pytest.approx(5 / 1.6)
+
+
+def test_pooled_tau_int_default_uses_full_lag_range():
+    x = np.arange(1.0, 21.0)
+    traces = [x, x[::-1]]  # both have the same normalised ACF
+    rho = acf(x, nlags=x.size - 1, fft=False)
+    expected = 1.0
+    for r in rho[1:]:
+        if r <= 0:
+            break
+        expected += 2.0 * r
+    # The ramp's ACF is still positive at lag nmin // 4 = 5, so the old default
+    # cut the sum short; the full-length default integrates to the first
+    # non-positive value.
+    assert pooled_tau_int(traces) == pytest.approx(expected)
+    assert pooled_tau_int(traces, maxlag=5) == pytest.approx(1.0 + 2.0 * rho[1:5].sum())
+    assert pooled_tau_int(traces) > pooled_tau_int(traces, maxlag=5)
