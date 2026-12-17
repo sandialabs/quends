@@ -2,6 +2,24 @@
 Changelog
 =========
 
+Unreleased
+----------
+
+**Changed**
+
+* The Geyer effective sample size of the block means (``ess_blocks``, the
+  denominator of the standard error) is now computed from the ACF over the
+  full lag range ``0 .. n-1`` instead of ``0 .. n//4``. The positive-pair
+  truncation rule is unchanged; only the lag cap that could end the sum early
+  is removed. This makes ``ess_blocks`` consistent with ``tau_int`` of the raw
+  series, which already extends its lag window up to ``n - 1``. Short series
+  (few blocks) are affected most: ``ess_blocks``, ``mean_uncertainty`` and the
+  confidence intervals can change; the means do not.
+* ``quends.base.utils.pooled_tau_int()`` now integrates the pooled ACF over the
+  full common length by default (``maxlag=nmin`` instead of ``nmin // 4``).
+  This changes ``tau_star`` (and hence the T0/T2 block window) only when the
+  pooled ACF was still positive at lag ``nmin // 4``.
+
 0.1.6 (2026-11-04)
 ------------------
 

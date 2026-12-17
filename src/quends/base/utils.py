@@ -151,13 +151,16 @@ def stationarity_value(result, column, default=False):
 def _geyer_ess_on_blocks(block_means: np.ndarray) -> float:
     """
     Geyer positive-pair ESS on an already block-meaned series.
-    Stops accumulating pairs once rho_t + rho_{t+1} < 0.
+
+    The ACF is computed over the full lag range (``0 .. n-1``), so the sum is
+    ended by the Geyer criterion -- it stops accumulating pairs once
+    rho_t + rho_{t+1} < 0 -- and never by a lag cap.
     """
     x = np.asarray(block_means, dtype=float)
     n = x.size
     if n <= 2:
         return 1.0
-    r = acf(x, nlags=max(1, n // 4), fft=False)
+    r = acf(x, nlags=n - 1, fft=False)
     s, t = 0.0, 1
     while t + 1 < len(r):
         pair_sum = r[t] + r[t + 1]
@@ -674,7 +677,9 @@ def pooled_tau_int(traces, maxlag: Optional[int] = None) -> float:
     traces : sequence of 1-D array-like
         Member traces (internally truncated to their common length).
     maxlag : int, optional
-        Defaults to ``nmin // 4``.
+        Number of ACF lags (``0 .. maxlag-1``) to integrate over. Defaults to
+        ``nmin``, the full lag range of the common length, so the sum is ended
+        by the first non-positive pooled ACF value and not by a lag cap.
 
     Returns
     -------
@@ -686,7 +691,7 @@ def pooled_tau_int(traces, maxlag: Optional[int] = None) -> float:
     if not arrs:
         return 1.0
     nmin = min(a.size for a in arrs)
-    ml = int(maxlag or max(1, nmin // 4))
+    ml = int(maxlag or nmin)
 
     def _nacf(x):
         x = x[:nmin] - x[:nmin].mean()
