@@ -81,7 +81,16 @@ directly through `TrimDataStreamOperation`:
 | `MeanVariationTrimStrategy` | `"mean_variation"` | Trim using statistical-steady-state detection (running-mean variation). |
 | `SelfConsistentTrimStrategy` | `"self_consistent"` | Trim using self-consistent block comparison. |
 | `IQRTrimStrategy` | `"iqr"` | Trim using IQR-based steady-state detection. |
+| `DynamicProgrammingTrimStrategy` | `"suffix"`, `"dp"`, `"terminal_dp"`, `"mser"` | Trim to the steady state located by a {doc}`quends.steady_state <steady_state_segmentation>` detector (opt-in). |
 | `TrimDataStreamOperation` | — | Operation that applies a `TrimStrategy` to a `DataStream`. |
+
+The detector names are the same ones `DataStream.detect_steady_state` takes,
+and their options are passed flat alongside `method=`:
+
+```python
+trimmed = ds.trim("Q_D/Q_GBD", method="dp", cost="gaussian", penalty="bic_tau",
+                  step=4, checks={"min_ess": 10})
+```
 
 `start_time` acts as a hard lower bound (everything before it is discarded);
 the detector then searches from there. The trimmed result records where it cut

@@ -2191,3 +2191,130 @@ class TestTrendARCost:
             step=4,
         )
         assert r.candidate_index == 0 and "tau_refinement" not in r.metadata
+
+
+# --------------------------------------------------------------------------- #
+# S. Unified trim API: ``method=`` names the detector, options are flat
+# --------------------------------------------------------------------------- #
+class TestS_UnifiedTrimAPI:
+    """``trim(method=...)`` and ``detect_steady_state(method=...)`` share one
+    vocabulary, and detector options are written flat instead of nested in
+    ``detector_kwargs``."""
+
+    @pytest.mark.parametrize(
+        "method,detector",
+        [
+            ("suffix", "suffix"),
+            ("dp", "dp"),
+            ("dynamic_programming", "dp"),
+            ("segmentation", "dp"),
+            ("terminal_dp", "terminal_dp"),
+            ("terminal", "terminal_dp"),
+            ("mser", "mser"),
+        ],
+    )
+    def test_method_names_the_detector(self, method, detector):
+        strategy = build_trim_strategy(method)
+        assert isinstance(strategy, DynamicProgrammingTrimStrategy)
+        assert strategy.detector == detector
+
+    def test_classical_methods_unaffected(self):
+        assert isinstance(build_trim_strategy("std"), QuantileTrimStrategy)
+        assert build_trim_strategy("std").window_size == 10  # None -> default
+        assert build_trim_strategy("std", window_size=25).window_size == 25
+
+    def test_flat_detector_kwargs_reach_the_detector(self):
+        strategy = build_trim_strategy(
+            "dp", cost="gaussian", penalty="bic_tau", min_segment_size=20, step=4
+        )
+        assert strategy.detector_kwargs == {
+            "cost": "gaussian",
+            "penalty": "bic_tau",
+            "min_segment_size": 20,
+            "step": 4,
+        }
+
+    def test_adapter_options_are_not_forwarded_to_the_detector(self):
+        strategy = build_trim_strategy(
+            "dp",
+            cost="l2",
+            checks={"min_ess": 10},
+            require_stationary=True,
+            drop_leading_nonpositive=True,
+            validation_kwargs={"tail_fraction": 0.5},
+        )
+        assert strategy.detector_kwargs == {"cost": "l2"}
+        assert strategy.checks == {"min_ess": 10}
+        assert strategy.require_stationary and strategy.drop_leading_nonpositive
+        assert strategy.validation_kwargs == {"tail_fraction": 0.5}
+
+    def test_legacy_nested_form_still_works(self, stream):
+        flat = stream.trim("Q", method="mser", batch_size="auto")
+        nested = stream.trim(
+            "Q", method="dp", detector="mser", detector_kwargs={"batch_size": "auto"}
+        )
+        assert len(flat.data) > 0 and flat.data.equals(nested.data)
+
+    def test_legacy_detector_overrides_method(self):
+        assert build_trim_strategy("dp", detector="mser").detector == "mser"
+
+    def test_flat_keyword_beats_nested_dict(self):
+        strategy = build_trim_strategy(
+            "dp", detector_kwargs={"step": 64, "cost": "l2"}, step=4
+        )
+        assert strategy.detector_kwargs == {"step": 4, "cost": "l2"}
+
+    def test_suffix_window_size_defaults_to_auto(self, stream):
+        """``window_size=None`` must stay 'auto' block width, not the classical 10."""
+        auto = stream.trim("Q", method="suffix", objective="core3")
+        explicit = stream.trim("Q", method="suffix", objective="core3", window_size=25)
+        auto_width = auto.trim_metadata["steady_state_result"].metadata["block_width"]
+        assert auto_width != 10 and auto_width != 25
+        assert (
+            explicit.trim_metadata["steady_state_result"].metadata["block_width"] == 25
+        )
+
+    @pytest.mark.parametrize(
+        "method,kwargs",
+        [
+            ("suffix", {"n_blocks": 20}),
+            ("dp", {"cost": "gaussian"}),
+            ("terminal_dp", {}),
+            ("mser", {}),
+        ],
+    )
+    def test_trim_and_detect_agree_on_the_start(self, stream, method, kwargs):
+        detected = stream.detect_steady_state("Q", method=method, **kwargs)
+        trimmed = stream.trim("Q", method=method, **kwargs)
+        assert trimmed.trim_metadata["candidate_index"] == detected.candidate_index
+
+    def test_unknown_method_lists_both_families(self):
+        with pytest.raises(ValueError) as exc:
+            build_trim_strategy("nope")
+        message = str(exc.value)
+        for name in ("std", "mean_variation", "suffix", "dp", "terminal_dp", "mser"):
+            assert f"'{name}'" in message
+
+    def test_ensemble_trim_forwards_detector_options(self, stream):
+        from quends.base.ensemble import Ensemble
+
+        ens = Ensemble([stream, stream])
+        flat = ens.trim("Q", method="dp", cost="gaussian", penalty="bic_tau", step=4)
+        assert len(flat.data_streams) == 2
+        nested = ens.trim(
+            "Q",
+            method="dp",
+            detector="dp",
+            detector_kwargs={"cost": "gaussian", "penalty": "bic_tau", "step": 4},
+        )
+        assert flat.data_streams[0].data.equals(nested.data_streams[0].data)
+
+    def test_ensemble_batch_size_alias_only_for_classical(self, stream):
+        from quends.base.ensemble import Ensemble
+
+        ens = Ensemble([stream, stream])
+        # classical: batch_size is the deprecated spelling of window_size
+        assert len(ens.trim("Q", method="std", batch_size=25).data_streams) == 2
+        # detector: batch_size belongs to MSER and must reach it untouched
+        trimmed = ens.trim("Q", method="mser", batch_size="auto")
+        assert len(trimmed.data_streams) == 2

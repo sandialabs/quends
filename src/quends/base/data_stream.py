@@ -170,7 +170,7 @@ class DataStream:
         column_name=None,
         *,
         method: str = "std",
-        window_size: int = 10,
+        window_size: Optional[int] = None,
         start_time: float = 0.0,
         threshold: Optional[float] = None,
         robust: bool = True,
@@ -188,19 +188,38 @@ class DataStream:
             Column to detect steady state on. If ``None`` and the stream has a
             single non-``time`` column, that column is used automatically.
         method : str
-            ``"std"`` | ``"threshold"`` | ``"rolling_variance"`` |
-            ``"self_consistent"`` | ``"iqr"`` | ``"mean_variation"`` |
-            ``"dynamic_programming"`` (alias ``"dp"``).
+            Classical strategy — ``"std"`` | ``"threshold"`` |
+            ``"rolling_variance"`` | ``"self_consistent"`` | ``"iqr"`` |
+            ``"mean_variation"`` — or a :mod:`quends.steady_state` detector:
+            ``"suffix"`` | ``"dp"`` (aliases ``"dynamic_programming"``,
+            ``"segmentation"``) | ``"terminal_dp"`` (alias ``"terminal"``) |
+            ``"mser"``.  These are the same names
+            :meth:`detect_steady_state` takes, so one vocabulary covers both.
         window_size, start_time, threshold, robust :
-            Strategy parameters (see ``build_trim_strategy``).
+            Strategy parameters (see ``build_trim_strategy``). ``window_size``
+            defaults to 10 for the classical strategies and to ``"auto"``
+            block width for ``method="suffix"``; ``threshold`` and ``robust``
+            do not apply to the detectors.
         **strategy_kwargs :
-            Extra attributes set on the strategy (e.g. ``drop_leading_nonpositive=False``;
-            for ``"dynamic_programming"``: ``detector=``, ``detector_kwargs=``, ``checks=``).
+            For a classical *method*, extra attributes set on the strategy
+            (e.g. ``drop_leading_nonpositive=False``).  For a detector
+            *method*, the detector's own options written flat —
+            ``cost="gaussian"``, ``penalty="bic_tau"``, ``objective=``,
+            ``n_blocks=``, ``step=``, ``min_segment_size=`` … — plus the
+            adapter options ``checks=``, ``validation_kwargs=``,
+            ``require_stationary=`` and ``drop_leading_nonpositive=``.
 
         Returns
         -------
         DataStream
             The trimmed stream (empty if no steady state was detected).
+
+        Examples
+        --------
+        >>> ds.trim("Q", method="std", window_size=20)            # doctest: +SKIP
+        >>> ds.trim("Q", method="suffix", objective="core4")      # doctest: +SKIP
+        >>> ds.trim("Q", method="dp", cost="gaussian", penalty="bic_tau",
+        ...         step=4, checks={"min_ess": 10})               # doctest: +SKIP
         """
         # Local import avoids a circular import at module load time.
         from .trim import TrimDataStreamOperation, build_trim_strategy
@@ -220,9 +239,8 @@ class DataStream:
             start_time=start_time,
             threshold=threshold,
             robust=robust,
+            **strategy_kwargs,
         )
-        for key, value in strategy_kwargs.items():
-            setattr(strategy, key, value)
         return TrimDataStreamOperation(strategy=strategy)(self, column_name=column_name)
 
     def detect_steady_state(
@@ -238,7 +256,7 @@ class DataStream:
 
         Thin wrapper over :func:`quends.steady_state.detect_steady_state`. The
         stream is not modified and no history entry is recorded; use
-        ``trim(method="dynamic_programming", ...)`` to actually cut the record.
+        ``trim(method=...)`` with the same method name to actually cut the record.
 
         Parameters
         ----------

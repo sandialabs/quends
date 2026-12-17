@@ -31,6 +31,11 @@ from .results import SteadyStateResult
 class DynamicProgrammingTrimStrategy(TrimStrategy):
     """Trim to the steady state located by a :mod:`quends.steady_state` detector.
 
+    One adapter serves all four detectors. Callers normally reach it through
+    ``DataStream.trim(column, method="suffix" | "dp" | "terminal_dp" | "mser",
+    **detector_options)``, which names the detector in ``method=`` and passes
+    the detector's own options flat; this constructor is the explicit form.
+
     Parameters
     ----------
     window_size : int, optional
@@ -42,6 +47,8 @@ class DynamicProgrammingTrimStrategy(TrimStrategy):
         no floor at all.
     detector : {"suffix", "dp", "terminal_dp", "mser"}
         Which locator to run (see :func:`quends.steady_state.detect_steady_state`).
+        Set from ``method=`` when built through
+        :func:`~quends.base.trim.build_trim_strategy`.
     checks : dict, optional
         Validation thresholds. When given, only an *accepted* candidate
         produces a non-empty trim; a rejected one yields the usual empty
@@ -183,3 +190,7 @@ class DynamicProgrammingTrimStrategy(TrimStrategy):
             result.trim_metadata["steady_state_result"] = res
             result.trim_metadata["status"] = res.status
         return result
+
+
+#: Neutral spelling: the adapter drives every detector, not only the DP one.
+SteadyStateTrimStrategy = DynamicProgrammingTrimStrategy

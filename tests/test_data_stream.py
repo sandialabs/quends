@@ -1048,10 +1048,22 @@ def test_datastream_trim_requires_column_when_multiple_signal_columns(long_data)
 
 
 def test_datastream_trim_passes_extra_strategy_kwargs(simple_data: pd.DataFrame):
+    """Extra keywords are forwarded to the factory, which configures the strategy.
+
+    ``build_trim_strategy`` owns the whole method → strategy mapping, detector
+    options included, so ``trim`` hands it everything it was given.
+    """
     ds = DataStream(simple_data)
+    seen = {}
 
     class DummyStrategy:
         method_name = "dummy"
+
+    def fake_factory(**kwargs):
+        seen.update(kwargs)
+        strategy = DummyStrategy()
+        strategy.custom_option = kwargs.get("custom_option")
+        return strategy
 
     class DummyOperation:
         def __init__(self, strategy):
@@ -1064,14 +1076,12 @@ def test_datastream_trim_passes_extra_strategy_kwargs(simple_data: pd.DataFrame)
             return DataStream(pd.DataFrame({"A": [42]}))
 
     with (
-        patch(
-            "quends.base.trim.build_trim_strategy",
-            return_value=DummyStrategy(),
-        ),
+        patch("quends.base.trim.build_trim_strategy", fake_factory),
         patch("quends.base.trim.TrimDataStreamOperation", DummyOperation),
     ):
         result = ds.trim(column_name="A", custom_option="set-by-trim")
 
+    assert seen["custom_option"] == "set-by-trim"
     assert result.data["A"].tolist() == [42]
 
 

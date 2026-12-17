@@ -13,9 +13,17 @@ ds = qnds.from_csv("run.csv", "Q")
 res = ds.detect_steady_state("Q", method="suffix", n_blocks=20)   # no trimming
 print(res.status, res.candidate_index, res.candidate_time)
 
-trimmed = ds.trim("Q", method="dp", detector="suffix",
-                  detector_kwargs={"n_blocks": 20},
+trimmed = ds.trim("Q", method="suffix", n_blocks=20,
                   checks={"slope": 0.5, "min_ess": 50})            # trims only if accepted
+```
+
+`trim` and `detect_steady_state` take the **same** `method=` names and the
+**same** detector options, so moving from a query to a trim means changing one
+word:
+
+```python
+ds.detect_steady_state("Q", method="dp", cost="gaussian", penalty="bic_tau", step=4)
+ds.trim(              "Q", method="dp", cost="gaussian", penalty="bic_tau", step=4)
 ```
 
 ## No hidden lower bound
@@ -299,13 +307,27 @@ member table, `SteadyStateResult.to_record()` for one flat row.
 * `DataStream.detect_steady_state(column, method=..., checks=..., **kwargs)` —
   pure query, no history entry.
 * `Ensemble.detect_steady_state(column, **kwargs)` → `{"member_0000": ..., ...}`.
-* `DataStream.trim(column, method="dp" | "dynamic_programming", detector=,
-  detector_kwargs=, checks=)` — `DynamicProgrammingTrimStrategy` behind the
-  standard `TrimDataStreamOperation`; `trim_metadata` gains `status`,
+* `DataStream.trim(column, method="suffix" | "dp" | "terminal_dp" | "mser",
+  **detector_options, checks=)` — the detector name goes in `method=`, exactly
+  as in `detect_steady_state`, and its options are written flat
+  (`cost="gaussian"`, `penalty="bic_tau"`, `n_blocks=20`, `step=4` …). The
+  aliases `"dynamic_programming"` / `"segmentation"` (→ `dp`) and `"terminal"`
+  (→ `terminal_dp`) are accepted too, and the classical method names
+  (`"std"`, `"threshold"`, `"rolling_variance"`, `"self_consistent"`, `"iqr"`,
+  `"mean_variation"`) keep working unchanged, so one `trim` call covers every
+  strategy. `DynamicProgrammingTrimStrategy` sits behind the standard
+  `TrimDataStreamOperation`; `trim_metadata` gains `status`,
   `candidate_index`, `steady_state_result`. Unlike the classical strategies it
   runs **no ADF pre-check** (`require_stationary=True` restores it) and does
   **not drop leading non-positive samples** (`drop_leading_nonpositive=True`
   restores it), because its inputs are expected to start non-stationary.
+  The older spelling `trim(method="dp", detector="suffix",
+  detector_kwargs={...})` still works: `detector=` overrides the detector
+  implied by `method=`, and a flat keyword overrides the same key inside
+  `detector_kwargs`.
+* `Ensemble.trim(column, method=..., **detector_options)` — the same names and
+  options, applied member by member (members whose trim comes back empty are
+  dropped, as for the classical strategies).
 * `python -m quends steady-state <file> <variable> [--method ...] [--check name=value ...] [--json out.json]`.
 
 ## Limitations

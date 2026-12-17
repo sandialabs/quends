@@ -1038,19 +1038,85 @@ RollingVarianceTrimStrategy = RollingVarianceThresholdTrimStrategy
 SSSStartTrimStrategy = MeanVariationTrimStrategy
 
 
-def _build_dp_trim_strategy(start_time: float):
-    """Instantiate the opt-in DP strategy (imported lazily: it depends on this module)."""
+#: Keywords consumed by the steady-state trim *adapter* itself. Anything else a
+#: caller passes alongside a steady-state ``method`` is forwarded to the detector.
+_STEADY_STATE_STRATEGY_KEYS = frozenset(
+    {
+        "checks",
+        "validation_kwargs",
+        "detector_kwargs",
+        "require_stationary",
+        "drop_leading_nonpositive",
+    }
+)
+
+
+def _resolve_steady_state_method(method: str) -> Optional[str]:
+    """Return the detector *method* names, or ``None`` if it names no detector.
+
+    The mapping is read from :mod:`quends.steady_state.api` (``METHODS`` plus
+    ``METHOD_ALIASES``) rather than duplicated here, so ``DataStream.trim`` and
+    ``DataStream.detect_steady_state`` accept exactly the same method names.
+    The import is deferred so classical trims never pull in the detector stack.
+    """
+    try:
+        from quends.steady_state.api import METHOD_ALIASES, METHODS
+    except ImportError:  # pragma: no cover - subpackage always ships with quends
+        return None
+    detector = METHOD_ALIASES.get(method, method)
+    return detector if detector in METHODS else None
+
+
+def _steady_state_method_names() -> tuple:
+    """Method strings that select a steady-state detector (for error messages)."""
+    try:
+        from quends.steady_state.api import METHOD_ALIASES, METHODS
+    except ImportError:  # pragma: no cover
+        return ()
+    return tuple(sorted(set(METHODS) | set(METHOD_ALIASES)))
+
+
+def _build_steady_state_trim_strategy(
+    detector: str,
+    window_size: Optional[int],
+    start_time: Optional[float],
+    kwargs: dict,
+) -> TrimStrategy:
+    """Instantiate the steady-state strategy (imported lazily: it depends on this module).
+
+    *kwargs* is split in two: the keys in :data:`_STEADY_STATE_STRATEGY_KEYS` go
+    to the adapter, everything else is merged into ``detector_kwargs`` so that
+    detector options can be written flat (``cost="gaussian"``) instead of nested.
+    """
     from quends.steady_state.trim_strategy import DynamicProgrammingTrimStrategy
 
-    return DynamicProgrammingTrimStrategy(start_time=start_time)
+    options = {
+        k: kwargs.pop(k) for k in list(kwargs) if k in _STEADY_STATE_STRATEGY_KEYS
+    }
+    # Legacy spelling: ``trim(method="dp", detector="mser")`` still picks the detector.
+    detector = kwargs.pop("detector", detector)
+    detector_kwargs = dict(options.pop("detector_kwargs", None) or {})
+    detector_kwargs.update(kwargs)  # flat keywords win over the nested dict
+    return DynamicProgrammingTrimStrategy(
+        window_size=window_size,
+        start_time=start_time,
+        detector=detector,
+        detector_kwargs=detector_kwargs,
+        **options,
+    )
+
+
+# Backwards-compatible alias for the pre-unification private helper.
+_build_dp_trim_strategy = _build_steady_state_trim_strategy
 
 
 def build_trim_strategy(
     method: str = "std",
-    window_size: int = 10,
+    window_size: Optional[int] = None,
     start_time: float = 0.0,
     threshold: Optional[float] = None,
     robust: bool = True,
+    **kwargs: Any,
 ) -> TrimStrategy:
     """
     Factory: map a method string to a configured :class:`TrimStrategy` instance.
@@ -1063,19 +1129,35 @@ def build_trim_strategy(
     Parameters
     ----------
     method : str
-        One of ``"std"``, ``"threshold"``, ``"rolling_variance"``,
-        ``"self_consistent"``, ``"iqr"``, ``"mean_variation"`` (alias
-        ``"sss_start"``), or ``"dynamic_programming"`` (alias ``"dp"``; see
-        :mod:`quends.steady_state`).
-    window_size : int
-        Block / window size passed to the strategy.
+        Either a *classical* strategy — ``"std"``, ``"threshold"``,
+        ``"rolling_variance"``, ``"self_consistent"``, ``"iqr"``,
+        ``"mean_variation"`` (alias ``"sss_start"``) — or a
+        :mod:`quends.steady_state` *detector*: ``"suffix"``, ``"dp"`` (aliases
+        ``"dynamic_programming"``, ``"segmentation"``), ``"terminal_dp"``
+        (alias ``"terminal"``) or ``"mser"``.  The detector names are exactly
+        those accepted by :meth:`DataStream.detect_steady_state`.
+    window_size : int, optional
+        Block / window size passed to the strategy.  ``None`` means the
+        strategy default: 10 for the classical strategies, ``"auto"``
+        (``round(tau_int)``) for the ``"suffix"`` detector's block width.
     start_time : float
         Ignore data before this time.
     threshold : float or None
         Required for ``"threshold"``; optional for ``"rolling_variance"``
-        (default 0.1) and ``"iqr"`` (default 0.05).
+        (default 0.1) and ``"iqr"`` (default 0.05).  Unused by the detectors.
     robust : bool
-        Use median/MAD instead of mean/std where applicable.
+        Use median/MAD instead of mean/std where applicable.  Unused by the
+        detectors.
+    **kwargs
+        For a classical *method*, extra attributes set on the strategy
+        instance.  For a detector *method*, the adapter options ``checks``,
+        ``validation_kwargs``, ``require_stationary`` and
+        ``drop_leading_nonpositive``; every remaining keyword
+        (``cost``, ``penalty``, ``objective``, ``n_blocks``, ``step``,
+        ``min_segment_size``, ``min_index`` …) is forwarded to the detector.
+        The legacy ``detector=`` / ``detector_kwargs=`` spelling is still
+        accepted; ``detector=`` overrides the detector implied by *method*,
+        and flat keywords override same-named entries of ``detector_kwargs``.
 
     Returns
     -------
@@ -1091,31 +1173,33 @@ def build_trim_strategy(
     >>> strategy = build_trim_strategy("std", window_size=20)
     >>> op = TrimDataStreamOperation(strategy)
     >>> trimmed = op(ds, column_name="Q")
+    >>> dp = build_trim_strategy("dp", cost="gaussian", penalty="bic_tau", step=4)
     """
+    classical_window = 10 if window_size is None else window_size
     _map = {
         "std": lambda: QuantileTrimStrategy(
-            window_size=window_size,
+            window_size=classical_window,
             start_time=start_time,
             robust=robust,
         ),
         "threshold": lambda: NoiseThresholdTrimStrategy(
-            window_size=window_size,
+            window_size=classical_window,
             start_time=start_time,
             threshold=threshold,
             robust=robust,
         ),
         "rolling_variance": lambda: RollingVarianceThresholdTrimStrategy(
-            window_size=window_size,
+            window_size=classical_window,
             start_time=start_time,
             threshold=threshold if threshold is not None else 0.1,
         ),
         "self_consistent": lambda: SelfConsistentTrimStrategy(
-            window_size=window_size,
+            window_size=classical_window,
             start_time=start_time,
             robust=robust,
         ),
         "iqr": lambda: IQRTrimStrategy(
-            window_size=window_size,
+            window_size=classical_window,
             start_time=start_time,
             threshold=threshold if threshold is not None else 0.05,
         ),
@@ -1123,18 +1207,23 @@ def build_trim_strategy(
         # its own windowing, so window_size/start_time/threshold are not used.
         "mean_variation": lambda: MeanVariationTrimStrategy(),
         "sss_start": lambda: MeanVariationTrimStrategy(),  # alias
-        # Dynamic-programming / suffix / terminal-DP / MSER detectors
-        # (:mod:`quends.steady_state`). ``window_size``/``threshold``/``robust``
-        # are not used; configure through ``detector=`` / ``detector_kwargs=`` /
-        # ``checks=`` (``DataStream.trim`` forwards extra keywords as attributes).
-        "dynamic_programming": lambda: _build_dp_trim_strategy(start_time),
-        "dp": lambda: _build_dp_trim_strategy(start_time),  # alias
     }
-    if method not in _map:
-        raise ValueError(
-            f"Unknown trim method '{method}'. " f"Valid choices: {sorted(_map)}"
+    if method in _map:
+        strategy = _map[method]()
+        for key, value in kwargs.items():
+            setattr(strategy, key, value)
+        return strategy
+
+    # Steady-state detectors (:mod:`quends.steady_state`). ``threshold`` and
+    # ``robust`` do not apply; detector options travel in **kwargs.
+    detector = _resolve_steady_state_method(method)
+    if detector is not None:
+        return _build_steady_state_trim_strategy(
+            detector, window_size, start_time, kwargs
         )
-    return _map[method]()
+
+    valid = sorted(set(_map) | set(_steady_state_method_names()))
+    raise ValueError(f"Unknown trim method '{method}'. Valid choices: {valid}")
 
 
 class TrimDataStreamOperation(DataStreamOperation):

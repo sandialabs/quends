@@ -368,7 +368,7 @@ class Ensemble:
         self,
         column_name: str,
         method: str = "std",
-        window_size: int = 10,
+        window_size: Optional[int] = None,
         start_time: float = 0.0,
         threshold: Optional[float] = None,
         robust: bool = True,
@@ -387,16 +387,25 @@ class Ensemble:
         column_name : str
             Column whose steady-state start drives the trim.
         method : str
-            Trim strategy name: ``"std"``, ``"threshold"``, ``"rolling_variance"``,
-            ``"self_consistent"``, or ``"iqr"``.
-        window_size : int
+            Trim strategy name: a classical strategy (``"std"``,
+            ``"threshold"``, ``"rolling_variance"``, ``"self_consistent"``,
+            ``"iqr"``, ``"mean_variation"``) or a :mod:`quends.steady_state`
+            detector (``"suffix"``, ``"dp"`` / ``"dynamic_programming"``,
+            ``"terminal_dp"``, ``"mser"``) — the same names
+            :meth:`DataStream.trim` and :meth:`detect_steady_state` accept.
+        window_size : int or None
             Block / rolling-window size (passed through to the strategy).
-            Formerly named ``batch_size`` — that name is still accepted as a
-            deprecated keyword argument for backward compatibility.
+            ``None`` means the strategy default. Formerly named ``batch_size``
+            — that name is still accepted as a deprecated keyword argument for
+            backward compatibility.
         start_time : float
             Ignore data before this simulation time.
         threshold : float or None
         robust : bool
+        **kwargs
+            Extra strategy / detector options, forwarded to
+            :func:`~quends.base.trim.build_trim_strategy` (for a detector:
+            ``cost=``, ``penalty=``, ``objective=``, ``step=``, ``checks=`` …).
 
         Returns
         -------
@@ -419,12 +428,15 @@ class Ensemble:
         --------
         >>> trimmed_ens = ens.trim("HeatFlux_st", method="std", window_size=20)
         >>> trimmed_ens = ens.trim("HeatFlux_st", method="iqr", threshold=0.05)
+        >>> trimmed_ens = ens.trim("HeatFlux_st", method="dp", cost="gaussian")
         """
-        # Backward-compat: accept batch_size as alias for window_size
-        if "batch_size" in kwargs:
+        # Backward-compat: accept batch_size as alias for window_size. The MSER
+        # detector has a ``batch_size`` option of its own, so for detector
+        # methods the keyword is left alone and forwarded to the detector.
+        from .trim import _resolve_steady_state_method  # noqa: PLC0415
+
+        if "batch_size" in kwargs and _resolve_steady_state_method(method) is None:
             window_size = kwargs.pop("batch_size")
-        if kwargs:
-            raise TypeError(f"Unexpected keyword arguments: {list(kwargs)}")
 
         kept = _trim_members(
             data_streams=self.data_streams,
@@ -434,6 +446,7 @@ class Ensemble:
             start_time=start_time,
             threshold=threshold,
             robust=robust,
+            **kwargs,
         )
         if not kept:
             raise ValueError(

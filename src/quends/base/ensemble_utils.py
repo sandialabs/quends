@@ -510,10 +510,11 @@ def trim_members(
     column_name: str,
     strategy: Any = None,
     method: str = "std",
-    window_size: int = 10,
+    window_size: Optional[int] = None,
     start_time: float = 0.0,
     threshold: Optional[float] = None,
     robust: bool = True,
+    **kwargs: Any,
 ) -> List[DataStream]:
     """
     Trim each member in *data_streams* and return only non-empty results.
@@ -531,12 +532,18 @@ def trim_members(
     strategy : TrimStrategy or None
         Pre-built trim strategy.  If ``None``, *method* and companions are used.
     method : str
-        Trim strategy name: ``"std"``, ``"threshold"``, ``"rolling_variance"``,
-        ``"self_consistent"``, or ``"iqr"``.
-    window_size : int
+        Trim strategy name: a classical strategy (``"std"``, ``"threshold"``,
+        ``"rolling_variance"``, ``"self_consistent"``, ``"iqr"``,
+        ``"mean_variation"``) or a :mod:`quends.steady_state` detector
+        (``"suffix"``, ``"dp"``, ``"terminal_dp"``, ``"mser"``).
+    window_size : int or None
     start_time : float
     threshold : float or None
     robust : bool
+    **kwargs
+        Extra strategy / detector options, forwarded to
+        :func:`~quends.base.trim.build_trim_strategy` (ignored when a pre-built
+        *strategy* is supplied).
 
     Returns
     -------
@@ -558,6 +565,7 @@ def trim_members(
             start_time=start_time,
             threshold=threshold,
             robust=robust,
+            **kwargs,
         )
 
     op = TrimDataStreamOperation(strategy=strategy)
